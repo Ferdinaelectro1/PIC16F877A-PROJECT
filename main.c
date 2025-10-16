@@ -3,20 +3,7 @@
 
 unsigned char oldPortState = 0x00;
 
-static const unsigned char segdigits[10] = {
-    0x3F, // 0 -> 0b00111111
-    0x09, // 1 -> 0b00001001
-    0x5E, // 2 -> 0b01011110
-    0x5B, // 3 -> 0b01011011
-    0x6C, // 4 -> 0b01101100
-    0x73, // 5 -> 0b01110011
-    0x77, // 6 -> 0b01110111
-    0x19, // 7 -> 0b00011001
-    0xFF, // 8 -> 0b11111111
-    0x7B  // 9 -> 0b01111011
-};
-
-static const unsigned char segdigits2[4] = {
+static const unsigned char segdigits[4] = {
     0x7D, // 0 -> 0b01111101
     0x06, // 1 -> 0b00000110
     0x5B, // 2 -> 0b01011011
@@ -28,7 +15,7 @@ void print7seg(unsigned char nbr)
 {
     if (nbr > 3)
         return;
-    PORTB = segdigits2[nbr];
+    PORTB = segdigits[nbr];
 }
 
 
@@ -40,6 +27,28 @@ void delay_ms(unsigned int ms) {
 }
 
 
+void onCliqueHandle(unsigned char bitPos)
+{
+    switch (bitPos)
+    {
+    case 0x00: //bit 0
+        print7seg(0x03);
+        break;
+    case 0x01: //bit 1
+        print7seg(0x02);
+        break;
+    case 0x02: //bit 2
+        print7seg(0x01);
+        break;
+    case 0x03: //bit 3
+        print7seg(0x00);
+        break;
+    default:  //autre bit
+        print7seg(0x00);
+        break;
+    }
+}
+
 int main(void)
 {
     unsigned char i = 0;
@@ -50,31 +59,27 @@ int main(void)
     
     while (1)
     {
-        if (PORTC & 0x01)   // Si RC0 est à 1
+        if(PORTC != oldPortState)
         {
-            print7seg(0x03);
-            delay_ms(50);
+            //faire un ou-exlusif pour détecter les bits du port 
+            //qui on changé d'état
+            unsigned char modBits = PORTC ^ oldPortState; 
+            unsigned char i = 0;
+            for(i = 0; i < 8; i++)
+            {
+                if(modBits & (1 << i)) //si le bit i a été modifié
+                {
+                    //si le bit i modifié est à 1 sur le portC,
+                    // alors ceci dit c'est un front montant 
+                    if(PORTC & (1 << i)) 
+                    {
+                        //le bit n°i du portC a détecté un clic
+                        onCliqueHandle(i);
+                    }
+                }
+            }
+            oldPortState = PORTC; //mémoriser la nouvelle valeur du portC
         }
-        else if(PORTC & 0x02)   // Si RC1 est à 1
-        {
-            print7seg(0x02);
-            delay_ms(50);
-        }
-        else if(PORTC & 0x04)   // Si RC2 est à 1
-        {
-            print7seg(0x01);
-            delay_ms(50);
-        }
-        else if(PORTC & 0x08)   // Si RC3 est à 1
-        {
-            print7seg(0x00);
-            delay_ms(50);
-        }
-        else
-        {
-            print7seg(0x00);
-            delay_ms(50);
-        }
-
+        delay_ms(50);
     }
 }
