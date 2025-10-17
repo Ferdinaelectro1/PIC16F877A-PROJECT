@@ -1,7 +1,10 @@
 #include <pic16f877a.h>
 #include <stdint.h>
 
+#define ETAGE_STEP 500
+
 unsigned char oldPortState = 0x00;
+unsigned char currentEtage = 0x00;
 
 static const unsigned char segdigits[4] = {
     0x7D, // 0 -> 0b01111101
@@ -10,6 +13,12 @@ static const unsigned char segdigits[4] = {
     0x4F  // 3 -> 0b01001111
 };
 
+// Fonction de délai manuelle (~1 ms à 4 MHz)
+void delay_ms(unsigned int ms) {
+    unsigned int i, j;
+    for (i = 0; i < ms; i++)
+        for (j = 0; j < 333; j++);  // ajustable selon fréquence
+}
 
 void print7seg(unsigned char nbr)
 {
@@ -18,33 +27,55 @@ void print7seg(unsigned char nbr)
     PORTB = segdigits[nbr];
 }
 
-
-// Fonction de délai manuelle (~1 ms à 4 MHz)
-void delay_ms(unsigned int ms) {
-    unsigned int i, j;
-    for (i = 0; i < ms; i++)
-        for (j = 0; j < 333; j++);  // ajustable selon fréquence
+void motorGoTo(unsigned char etage)
+{
+    if(currentEtage < etage) //si l'etage à aller est en haut 
+    {
+        unsigned char i;
+        for(i = currentEtage; i <= etage ; i++)
+        {
+            PORTD = 0x01;//monter le moteur
+            delay_ms(ETAGE_STEP);//pause de montage
+            print7seg(i); //afficher l'etage atteint
+        }
+    }
+    else if(currentEtage > etage) //si l'etage à aller est en bas
+    {
+        unsigned char i;
+        for(i = currentEtage; i >= etage; --i)
+        {
+            PORTD = 0x02;//descendre le moteur
+            delay_ms(ETAGE_STEP);//pause de descente
+            print7seg(i); //afficher l'etage atteint
+            if(i == 0x00)
+                break;//quitter la boucle sinon la décrémentation va donner un i > 0;
+        }
+    }
+    PORTD = 0x00; //couper les moteurs
+    currentEtage = etage;//etage actuel
 }
-
 
 void onCliqueHandle(unsigned char bitPos)
 {
     switch (bitPos)
     {
     case 0x00: //bit 0
-        print7seg(0x03);
+        motorGoTo(0x03);
+        //print7seg(0x03);
         break;
     case 0x01: //bit 1
-        print7seg(0x02);
+        motorGoTo(0x02);
+        //print7seg(0x02);
         break;
     case 0x02: //bit 2
-        print7seg(0x01);
+        motorGoTo(0x01);
+        //print7seg(0x01);
         break;
     case 0x03: //bit 3
-        print7seg(0x00);
+        motorGoTo(0x00);
+        //print7seg(0x00);
         break;
     default:  //autre bit
-        print7seg(0x00);
         break;
     }
 }
@@ -52,11 +83,17 @@ void onCliqueHandle(unsigned char bitPos)
 int main(void)
 {
     unsigned char i = 0;
-    //mettre le portB en sortie
-    TRISB = 0X00;
-    //mettre les 4 premier bits du port C en entrée
+    //mettre le portB en sortie pour les afficheurs 7seg
+    TRISB = 0x00;
+    //mettre le portD en sortie pour les moteurs et init des moteurs
+    TRISD = 0x00;
+    PORTD = 0x00;
+    //mettre les 4 premier bits du port C en entrée pour les bouttons
     TRISC |= 0x0F;
     
+    //initialisation des 7seg
+    print7seg(0x00);//afficher G
+
     while (1)
     {
         if(PORTC != oldPortState)
