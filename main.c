@@ -1,10 +1,14 @@
 #include <pic16f877a.h>
 #include <stdint.h>
 
+#define MAX_TACHES 4
 #define ETAGE_STEP 500
 
+volatile unsigned long millis_count = 0;
 unsigned char oldPortState = 0x00;
 unsigned char currentEtage = 0x00;
+unsigned char taches[MAX_TACHES];
+unsigned char tache_position = 0;
 
 static const unsigned char segdigits[4] = {
     0x7D, // 0 -> 0b01111101
@@ -12,6 +16,13 @@ static const unsigned char segdigits[4] = {
     0x5B, // 2 -> 0b01011011
     0x4F  // 3 -> 0b01001111
 };
+
+//fonction millis
+unsigned long millis()
+{
+    return millis_count;
+}
+
 
 // Fonction de délai manuelle (~1 ms à 4 MHz)
 void delay_ms(unsigned int ms) {
@@ -57,27 +68,36 @@ void motorGoTo(unsigned char etage)
 
 void onCliqueHandle(unsigned char bitPos)
 {
+    if(tache_position >= MAX_TACHES)
+    {
+        return;
+    }
     switch (bitPos)
     {
     case 0x00: //bit 0
         motorGoTo(0x03);
+        taches[tache_position] = 0x03;
         //print7seg(0x03);
         break;
     case 0x01: //bit 1
         motorGoTo(0x02);
+        taches[tache_position] = 0x02;
         //print7seg(0x02);
         break;
     case 0x02: //bit 2
         motorGoTo(0x01);
+        taches[tache_position] = 0x01;
         //print7seg(0x01);
         break;
     case 0x03: //bit 3
         motorGoTo(0x00);
+        taches[tache_position] = 0x00;
         //print7seg(0x00);
         break;
     default:  //autre bit
         break;
     }
+    tache_position += 1;
 }
 
 int main(void)
