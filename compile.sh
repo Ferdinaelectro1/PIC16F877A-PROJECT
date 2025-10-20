@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Compiler le code source avec SDCC pour le PIC16F877A
-sdcc --use-non-free -mpic14 -p16f877a main.c
+sdcc --use-non-free -mpic14 -p16f877a main.c 
 
 # Dossier source (où se trouve ton fichier)
 DOSSIER_SOURCE="$HOME/Documents/pic/projet_classe"

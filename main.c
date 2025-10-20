@@ -1,14 +1,26 @@
 #include <pic16f877a.h>
 #include <stdint.h>
+#include <stdbool.h>
 
-#define MAX_TACHES 4
-#define ETAGE_STEP 500
+#define MAX_TACHES 10
+#define ETAGE_STEP 1000
+#define INTERVALLE 400 
+#define WAIT_FOR_PERSONNE_OUT 2000
 
-volatile unsigned long millis_count = 0;
-unsigned char oldPortState = 0x00;
-unsigned char currentEtage = 0x00;
+//Pas d'initialisation ,  imposé par SDCC
+volatile unsigned long millis_count;
+unsigned char oldPortState ;
+unsigned char currentEtage ;
 unsigned char taches[MAX_TACHES];
-unsigned char tache_position = 0;
+unsigned char tache_position;
+unsigned char current_execute_tache;
+bool motor_running ;
+bool no_tache_running ;
+unsigned long old_millis_count;
+unsigned char etage_to_go;
+unsigned char etage;
+unsigned char betweenEtages;
+bool wait_personne_out;
 
 static const unsigned char segdigits[4] = {
     0x7D, // 0 -> 0b01111101
@@ -17,16 +29,11 @@ static const unsigned char segdigits[4] = {
     0x4F  // 3 -> 0b01001111
 };
 
-//fonction millis
-unsigned long millis()
-{
-    return millis_count;
-}
-
 
 // Fonction de délai manuelle (~1 ms à 4 MHz)
 void delay_ms(unsigned int ms) {
-    unsigned int i, j;
+    unsigned int i;
+    volatile unsigned int j;
     for (i = 0; i < ms; i++)
         for (j = 0; j < 333; j++);  // ajustable selon fréquence
 }
@@ -66,31 +73,32 @@ void motorGoTo(unsigned char etage)
     currentEtage = etage;//etage actuel
 }
 
-void onCliqueHandle(unsigned char bitPos)
+void onCliquecallBack(unsigned char bitPos)
 {
-    if(tache_position >= MAX_TACHES)
+
+    if(tache_position >= MAX_TACHES)//si le nombre max de tache est atteint
     {
         return;
     }
     switch (bitPos)
     {
     case 0x00: //bit 0
-        motorGoTo(0x03);
+        //motorGoTo(0x03);
         taches[tache_position] = 0x03;
         //print7seg(0x03);
         break;
     case 0x01: //bit 1
-        motorGoTo(0x02);
+        //motorGoTo(0x02);
         taches[tache_position] = 0x02;
         //print7seg(0x02);
         break;
     case 0x02: //bit 2
-        motorGoTo(0x01);
+        //motorGoTo(0x01);
         taches[tache_position] = 0x01;
         //print7seg(0x01);
         break;
     case 0x03: //bit 3
-        motorGoTo(0x00);
+        //motorGoTo(0x00);
         taches[tache_position] = 0x00;
         //print7seg(0x00);
         break;
@@ -100,22 +108,170 @@ void onCliqueHandle(unsigned char bitPos)
     tache_position += 1;
 }
 
+void motorUp()
+{
+    if(motor_running)
+    {
+        PORTD |= 0x01; //monter le moteur
+        PORTD &= ~(0x02); //couper le moteur de descente
+    }
+}
+
+void motorDown()
+{
+    if(motor_running)
+    {
+        PORTD |= 0x02; //descendre le moteur
+        PORTD &= ~(0x01); //couper le moteur de montée
+    }
+}
+
+void stopMotor()
+{
+    PORTD &= ~(0x03); //couper les moteurs 
+}
+
+void motorHandle()
+{
+    if(current_execute_tache >= tache_position)
+    {
+        stopMotor();
+        old_millis_count = millis_count;
+        //current_execute_tache = 0x00;
+        //tache_position = 0x00;
+        //etage_to_go = 0x00;
+        //aucune tache à exécuter
+        etage_to_go = currentEtage;
+        PORTD |= 0x08;
+        PORTD |= 0x04;
+        wait_personne_out = false;
+        return;
+    }
+    
+    //Si le flag d'évacuation est actif attendre d'abord
+    if(wait_personne_out)
+    {
+        PORTD |= 0x08;
+        PORTD &= ~(0x04);
+        if(millis_count - old_millis_count >= WAIT_FOR_PERSONNE_OUT)
+        {
+            old_millis_count = millis_count;
+            wait_personne_out = false;
+        }
+        return;
+    }
+
+    etage = taches[current_execute_tache];
+    betweenEtages = (currentEtage > etage) ? (currentEtage - etage) : (etage - currentEtage); 
+    if(betweenEtages == 0)//même étage , donc quitter 
+    {  
+        current_execute_tache += 1;
+        motor_running = false;
+        stopMotor();
+        return;
+    }
+
+    if(betweenEtages)//si c'est un déplacement vers un autre étage
+    {
+        PORTD |= 0x04; //allumer une led
+        PORTD &= ~(0X08);//eteindre la seconde led
+        if(currentEtage < etage) //si l'etage à aller est en haut 
+        {
+            if(millis_count - old_millis_count >= ETAGE_STEP)
+            {
+                etage_to_go += 1;
+                //Si on a finit un premier client , on passe au client suivant
+                if(etage_to_go >= etage)
+                {
+                    current_execute_tache += 1;
+                    //etage_to_go = etage; //juste pour afficher l'étage final
+                    currentEtage = etage;
+                    //etage_to_go = currentEtage;
+                    print7seg(etage_to_go);
+                    betweenEtages = 0x00;
+                    wait_personne_out = true;//patienter que tout le monde sort de l'ascenseur
+                }
+                else
+                {
+                    print7seg(etage_to_go);
+                }
+                old_millis_count = millis_count;
+                stopMotor();
+            }
+            else
+            {
+                motor_running = true;
+                motorUp();
+            }
+        }
+        else if(currentEtage > etage) //si l'etage à aller est en bas
+        {
+            if(millis_count - old_millis_count >= ETAGE_STEP )
+            {
+                etage_to_go -= 1;
+                //Si on a finit un premier client , on passe au client suivant
+                if(etage_to_go <= etage)
+                {
+                    current_execute_tache += 1;
+                    //etage_to_go = etage;
+                    currentEtage = etage;
+                    print7seg(etage_to_go);
+                    //etage_to_go = 0x00;
+                    betweenEtages = 0x00;
+                    wait_personne_out = true;
+                }
+                else
+                {
+                    print7seg(etage_to_go);
+                }
+                old_millis_count = millis_count;
+                stopMotor();
+            }
+            else
+            {
+                motor_running = true;
+                motorDown();
+            }
+        }
+    }
+}
+
 int main(void)
 {
-    unsigned char i = 0;
+    unsigned char oldTime;
+    //Initialisation des variables global , imposé par le compilateur SDCC
+    millis_count = 0;
+    oldPortState = 0x00;
+    currentEtage = 0x00;
+    tache_position = 0;
+    current_execute_tache = 0;
+    motor_running = false;
+    no_tache_running = true;
+    wait_personne_out = false;
+    old_millis_count = 0;
+    etage_to_go = 0x00;
+
     //mettre le portB en sortie pour les afficheurs 7seg
     TRISB = 0x00;
-    //mettre le portD en sortie pour les moteurs et init des moteurs
+    //mettre le portD en sortie pour les moteurs, les leds et init des moteurs
     TRISD = 0x00;
     PORTD = 0x00;
+
     //mettre les 4 premier bits du port C en entrée pour les bouttons
     TRISC |= 0x0F;
     
     //initialisation des 7seg
     print7seg(0x00);//afficher G
 
+    oldTime = millis_count;
     while (1)
     {
+        if(millis_count - oldTime >= INTERVALLE)
+        {
+            //PORTD ^= 0x04; //toggle led
+            oldTime = millis_count;
+        }
+
         if(PORTC != oldPortState)
         {
             //faire un ou-exlusif pour détecter les bits du port 
@@ -131,12 +287,15 @@ int main(void)
                     if(PORTC & (1 << i)) 
                     {
                         //le bit n°i du portC a détecté un clic
-                        onCliqueHandle(i);
+                        onCliquecallBack(i);
+                        //PORTD ^= 0x08; //toggle une autre led pour indiquer un clic
                     }
                 }
             }
             oldPortState = PORTC; //mémoriser la nouvelle valeur du portC
         }
-        delay_ms(50);
+        motorHandle();
+        millis_count += 1;
+        delay_ms(1);
     }
 }

@@ -3,4 +3,7 @@ main.hex
 main.lst
 main.o
 main.asm
+isr.cod
+isr.lst
+isr.asm
 .vscode
