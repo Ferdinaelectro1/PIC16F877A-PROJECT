@@ -3,8 +3,13 @@
 #include <stdbool.h>
 
 #define MAX_TACHES 10
+
 #define ETAGE_STEP 1000
+
 #define INTERVALLE 400 
+
+#define PANIC_INTERVALLE 100 //panic system
+
 #define WAIT_FOR_PERSONNE_OUT 2000
 
 //Pas d'initialisation ,  imposé par SDCC
@@ -21,14 +26,24 @@ unsigned char etage_to_go;
 unsigned char etage;
 unsigned char betweenEtages;
 bool wait_personne_out;
+volatile bool system_panic;
 
-static const unsigned char segdigits[4] = {
-    0x7D, // 0 -> 0b01111101
+static const unsigned char segdigits[5] = {
+    0x7D, // G -> 0b01111101
     0x06, // 1 -> 0b00000110
     0x5B, // 2 -> 0b01011011
-    0x4F  // 3 -> 0b01001111
+    0x4F, // 3 -> 0b01001111
+    0x73  // P -> 0b01110011
 };
 
+//Fonction de panic
+void printPanic()
+{
+    if(PORTD & (0x04))
+        PORTB = segdigits[0x04];
+    else 
+        PORTB = 0x00;
+}
 
 // Fonction de délai manuelle (~1 ms à 4 MHz)
 void delay_ms(unsigned int ms) {
@@ -238,7 +253,9 @@ void motorHandle()
 
 int main(void)
 {
-    unsigned char oldTime;
+    unsigned long oldTime;
+    unsigned char i;
+    unsigned char modBits;
     //Initialisation des variables global , imposé par le compilateur SDCC
     millis_count = 0;
     oldPortState = 0x00;
@@ -250,6 +267,7 @@ int main(void)
     wait_personne_out = false;
     old_millis_count = 0;
     etage_to_go = 0x00;
+    system_panic = false;
 
     //mettre le portB en sortie pour les afficheurs 7seg
     TRISB = 0x00;
@@ -257,8 +275,8 @@ int main(void)
     TRISD = 0x00;
     PORTD = 0x00;
 
-    //mettre les 4 premier bits du port C en entrée pour les bouttons
-    TRISC |= 0x0F;
+    //mettre les 4 premier bits du port C en entrée pour les bouttons et le switch
+    TRISC |= 0x1F;
     
     //initialisation des 7seg
     print7seg(0x00);//afficher G
@@ -266,35 +284,49 @@ int main(void)
     oldTime = millis_count;
     while (1)
     {
-        if(millis_count - oldTime >= INTERVALLE)
+        if(system_panic)//systeme en panic
         {
-            //PORTD ^= 0x04; //toggle led
-            oldTime = millis_count;
-        }
-
-        if(PORTC != oldPortState)
-        {
-            //faire un ou-exlusif pour détecter les bits du port 
-            //qui on changé d'état
-            unsigned char modBits = PORTC ^ oldPortState; 
-            unsigned char i = 0;
-            for(i = 0; i < 8; i++)
+            if(millis_count - oldTime >= PANIC_INTERVALLE)
             {
-                if(modBits & (1 << i)) //si le bit i a été modifié
-                {
-                    //si le bit i modifié est à 1 sur le portC,
-                    // alors ceci dit c'est un front montant 
-                    if(PORTC & (1 << i)) 
-                    {
-                        //le bit n°i du portC a détecté un clic
-                        onCliquecallBack(i);
-                        //PORTD ^= 0x08; //toggle une autre led pour indiquer un clic
-                    }
-                }
+                PORTD ^= (0x08);
+                PORTD ^= (0x04);
+                printPanic();
+                oldTime = millis_count;
             }
-            oldPortState = PORTC; //mémoriser la nouvelle valeur du portC
         }
-        motorHandle();
+        else
+        {
+            if(PORTC & (0x10))//verifier l'état du systeme
+            {
+                PORTD = 0x00;//couper le systeme
+                system_panic = true;
+            } 
+            else {    
+                if(PORTC != oldPortState)
+                {
+                    //faire un ou-exlusif pour détecter les bits du port 
+                    //qui on changé d'état
+                    modBits = PORTC ^ oldPortState; 
+                    i = 0;
+                    for(i = 0; i < 8; i++)
+                    {
+                        if(modBits & (1 << i)) //si le bit i a été modifié
+                        {
+                            //si le bit i modifié est à 1 sur le portC,
+                            // alors ceci dit c'est un front montant 
+                            if(PORTC & (1 << i)) 
+                            {
+                                //le bit n°i du portC a détecté un clic
+                                onCliquecallBack(i);
+                                //PORTD ^= 0x08; //toggle une autre led pour indiquer un clic
+                            }
+                        }
+                    }
+                    oldPortState = PORTC; //mémoriser la nouvelle valeur du portC
+                }
+                motorHandle();
+            }
+        }
         millis_count += 1;
         delay_ms(1);
     }
