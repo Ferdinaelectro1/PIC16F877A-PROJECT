@@ -6,4 +6,14 @@ main.asm
 isr.cod
 isr.lst
 isr.asm
+main2.cod
+main2.hex
+main2.lst
+main2.o
+main2.asm
+main3.cod
+main3.hex
+main3.lst
+main3.o
+main3.asm
 .vscode
