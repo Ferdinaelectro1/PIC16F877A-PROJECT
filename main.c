@@ -1,8 +1,8 @@
-#include <pic16f877a.h>
+#include <pic16f84a.h>
 #include <stdint.h>
 #include <stdbool.h>
 
-#define MAX_TACHES 10
+#define MAX_TACHES 8
 
 #define ETAGE_STEP 1000
 
@@ -11,6 +11,14 @@
 #define PANIC_INTERVALLE 100 //panic system
 
 #define WAIT_FOR_PERSONNE_OUT 2000
+
+#define LED1 0x40
+#define LED2 0x80
+#define MOT1 0x20
+#define MOT2 0x10
+#define PANIC 0x10
+#define AFF  
+#define BUTTON
 
 //Pas d'initialisation ,  imposé par SDCC
 volatile unsigned long millis_count;
@@ -29,20 +37,20 @@ bool wait_personne_out;
 volatile bool system_panic;
 
 static const unsigned char segdigits[5] = {
-    0x7D, // G -> 0b01111101
-    0x06, // 1 -> 0b00000110
-    0x5B, // 2 -> 0b01011011
-    0x4F, // 3 -> 0b01001111
-    0x73  // P -> 0b01110011
+    0x00, // G -> 0b01111101
+    0x01, // 1 -> 0b00000110
+    0x02, // 2 -> 0b01011011
+    0x03, // 3 -> 0b01001111
+    0x04  // P -> 0b01110011
 };
 
 //Fonction de panic
 void printPanic()
 {
-    if(PORTD & (0x04))
-        PORTB = segdigits[0x04];
+    if(PORTB & (LED1))
+        PORTA |= segdigits[0x04];
     else 
-        PORTB = 0x00;
+        PORTA = 0x00;
 }
 
 // Fonction de délai manuelle (~1 ms à 4 MHz)
@@ -57,35 +65,7 @@ void print7seg(unsigned char nbr)
 {
     if (nbr > 3)
         return;
-    PORTB = segdigits[nbr];
-}
-
-void motorGoTo(unsigned char etage)
-{
-    if(currentEtage < etage) //si l'etage à aller est en haut 
-    {
-        unsigned char i;
-        for(i = currentEtage; i <= etage ; i++)
-        {
-            PORTD = 0x01;//monter le moteur
-            delay_ms(ETAGE_STEP);//pause de montage
-            print7seg(i); //afficher l'etage atteint
-        }
-    }
-    else if(currentEtage > etage) //si l'etage à aller est en bas
-    {
-        unsigned char i;
-        for(i = currentEtage; i >= etage; --i)
-        {
-            PORTD = 0x02;//descendre le moteur
-            delay_ms(ETAGE_STEP);//pause de descente
-            print7seg(i); //afficher l'etage atteint
-            if(i == 0x00)
-                break;//quitter la boucle sinon la décrémentation va donner un i > 0;
-        }
-    }
-    PORTD = 0x00; //couper les moteurs
-    currentEtage = etage;//etage actuel
+    PORTB |= segdigits[nbr];
 }
 
 void onCliquecallBack(unsigned char bitPos)
@@ -127,8 +107,8 @@ void motorUp()
 {
     if(motor_running)
     {
-        PORTD |= 0x01; //monter le moteur
-        PORTD &= ~(0x02); //couper le moteur de descente
+        PORTB |= MOT1; //monter le moteur
+        PORTB &= ~(MOT2); //couper le moteur de descente
     }
 }
 
@@ -136,14 +116,16 @@ void motorDown()
 {
     if(motor_running)
     {
-        PORTD |= 0x02; //descendre le moteur
-        PORTD &= ~(0x01); //couper le moteur de montée
+        PORTB |= MOT2; //descendre le moteur
+        PORTB &= ~(MOT1); //couper le moteur de montée
     }
 }
 
 void stopMotor()
 {
-    PORTD &= ~(0x03); //couper les moteurs 
+    PORTB &= ~(MOT1); 
+    PORTB &= ~(MOT2); 
+    //couper les moteurs 
 }
 
 void motorHandle()
@@ -157,8 +139,8 @@ void motorHandle()
         //etage_to_go = 0x00;
         //aucune tache à exécuter
         etage_to_go = currentEtage;
-        PORTD |= 0x08;
-        PORTD |= 0x04;
+        PORTB |= LED1;
+        PORTB |= LED2;
         wait_personne_out = false;
         return;
     }
@@ -166,8 +148,8 @@ void motorHandle()
     //Si le flag d'évacuation est actif attendre d'abord
     if(wait_personne_out)
     {
-        PORTD |= 0x08;
-        PORTD &= ~(0x04);
+        PORTB |= LED1;
+        PORTB &= ~(LED2);
         if(millis_count - old_millis_count >= WAIT_FOR_PERSONNE_OUT)
         {
             old_millis_count = millis_count;
@@ -188,8 +170,8 @@ void motorHandle()
 
     if(betweenEtages)//si c'est un déplacement vers un autre étage
     {
-        PORTD |= 0x04; //allumer une led
-        PORTD &= ~(0X08);//eteindre la seconde led
+        PORTB |= LED2; //allumer une led
+        PORTB &= ~(LED1);//eteindre la seconde led
         if(currentEtage < etage) //si l'etage à aller est en haut 
         {
             if(millis_count - old_millis_count >= ETAGE_STEP)
@@ -258,7 +240,7 @@ int main(void)
     unsigned char modBits;
     //Initialisation des variables global , imposé par le compilateur SDCC
     millis_count = 0;
-    oldPortState = 0x00;
+    oldPortState = 0xF0;
     currentEtage = 0x00;
     tache_position = 0;
     current_execute_tache = 0;
@@ -269,14 +251,19 @@ int main(void)
     etage_to_go = 0x00;
     system_panic = false;
 
-    //mettre le portB en sortie pour les afficheurs 7seg
-    TRISB = 0x00;
-    //mettre le portD en sortie pour les moteurs, les leds et init des moteurs
-    TRISD = 0x00;
-    PORTD = 0x00;
+    //Afficheurs
+    TRISA &= ~(0x0F);//afficheurs en sortie de RA0 à RA3
+
+    //moteurs en sortie
+    TRISB &= ~(0x30); //RB4 et RB5 en sortie pour le controle des moteurs
+    TRISB &= ~(0xC0); //RB6 et RB7 en sortie pour les leds d'état
 
     //mettre les 4 premier bits du port C en entrée pour les bouttons et le switch
-    TRISC |= 0x1F;
+    //Panne en entrée
+    TRISA |= 0x08;//PA4
+
+    //SWITCH en entrée de RB0 à RB3
+    TRISB |= 0x0F;
     
     //initialisation des 7seg
     print7seg(0x00);//afficher G
@@ -288,25 +275,25 @@ int main(void)
         {
             if(millis_count - oldTime >= PANIC_INTERVALLE)
             {
-                PORTD ^= (0x08);
-                PORTD ^= (0x04);
+                PORTB ^= (LED1); 
+                PORTB ^= (LED2);
                 printPanic();
                 oldTime = millis_count;
             }
         }
         else
         {
-            if(PORTC & (0x10))//verifier l'état du systeme
+            if(PORTA & (PANIC))//verifier l'état du systeme
             {
-                PORTD = 0x00;//couper le systeme
+                stopMotor();
                 system_panic = true;
             } 
             else {    
-                if(PORTC != oldPortState)
+                if(PORTB != oldPortState)
                 {
                     //faire un ou-exlusif pour détecter les bits du port 
                     //qui on changé d'état
-                    modBits = PORTC ^ oldPortState; 
+                    modBits = PORTB ^ oldPortState; 
                     i = 0;
                     for(i = 0; i < 8; i++)
                     {
@@ -314,7 +301,7 @@ int main(void)
                         {
                             //si le bit i modifié est à 1 sur le portC,
                             // alors ceci dit c'est un front montant 
-                            if(PORTC & (1 << i)) 
+                            if(PORTB & (1 << i)) 
                             {
                                 //le bit n°i du portC a détecté un clic
                                 onCliquecallBack(i);
@@ -322,7 +309,7 @@ int main(void)
                             }
                         }
                     }
-                    oldPortState = PORTC; //mémoriser la nouvelle valeur du portC
+                    oldPortState = PORTB; //mémoriser la nouvelle valeur du portC
                 }
                 motorHandle();
             }

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Compiler le code source avec SDCC pour le PIC16F877A
-sdcc --use-non-free -mpic14 -p16f84a main3.c 
+sdcc --use-non-free -mpic14 -p16f84a main.c 
 
 # Dossier source (où se trouve ton fichier)
 DOSSIER_SOURCE="$HOME/Documents/pic/projet_classe"
@@ -10,7 +10,7 @@ DOSSIER_SOURCE="$HOME/Documents/pic/projet_classe"
 DOSSIER_DEST="$HOME/Documents/windows/coda"
 
 # Nom du fichier à copier
-FICHIER="main3.hex"
+FICHIER="main.hex"
 
 # Création du dossier destination si nécessaire
 mkdir -p "$DOSSIER_DEST"
